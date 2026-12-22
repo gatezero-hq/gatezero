@@ -24,7 +24,7 @@ on_tainted: deny
 servers:
   workspace:
     command: npx
-    args: ["-y", "@example/workspace-mcp-server"]
+    args: ["-y", "@example/workspace-mcp-server@<version>"]
     credentials:
       WORKSPACE_TOKEN: { from: env, key: WORKSPACE_TOKEN }
 

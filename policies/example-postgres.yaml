@@ -33,7 +33,7 @@ servers:
     command: npx
     # Use a server that reads its connection string from the environment, so
     # the password never appears in process arguments.
-    args: ["-y", "<your-postgres-mcp-server>"]
+    args: ["-y", "<your-postgres-mcp-server>@<version>"]
     credentials:
       DATABASE_URL: { from: env, key: GATEZERO_DATABASE_URL }
 

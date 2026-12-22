@@ -31,7 +31,7 @@ attacker edits line 3 ("deny" → "allow") in a copy:  TAMPERING DETECTED  line 
 
 ## Use it with Claude Desktop / Cursor (stdio)
 
-From a clone, run `npm run build` first and use `node dist/cli.js` wherever this guide says `gatezero` (or `npx gatezero-core` from npm).
+From a clone, run `npm run build` first and use `node dist/cli.js` wherever this guide says `gatezero` (or `npx gatezero-core@0.3.2` from npm).
 
 **1. Write a policy.** Start from [`policies/example-github.yaml`](../policies/example-github.yaml):
 
@@ -43,7 +43,7 @@ default: deny                     # the only accepted value
 servers:
   github:
     command: npx
-    args: ["-y", "@modelcontextprotocol/server-github"]
+    args: ["-y", "@modelcontextprotocol/server-github@2025.4.8"]
     credentials:                  # injected into the server process only
       GITHUB_PERSONAL_ACCESS_TOKEN: { from: env, key: GATEZERO_GITHUB_TOKEN }
 

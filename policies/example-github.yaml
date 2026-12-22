@@ -18,7 +18,7 @@ servers:
   github:
     # Downstream MCP server GateZero proxies to (stdio).
     command: npx
-    args: ["-y", "@modelcontextprotocol/server-github"]
+    args: ["-y", "@modelcontextprotocol/server-github@2025.4.8"]
     # Credentials are referenced, never inlined. GateZero injects them into the
     # downstream process only after a call is authorized; the agent never sees them.
     credentials:

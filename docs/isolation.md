@@ -8,7 +8,7 @@ A local MCP server is a process with your user's privileges. Opt-in `isolation` 
 servers:
   filesystem:
     command: npx
-    args: ["-y", "@modelcontextprotocol/server-filesystem", "/home/me/project"]
+    args: ["-y", "@modelcontextprotocol/server-filesystem@2.5.0", "/home/me/project"]
     isolation:
       env_mode: strict            # only PATH/HOME/TEMP-class variables + declared credentials (minimal: the SDK's safe set)
       pass_env: [LANG]            # extra names; secret-looking names are refused

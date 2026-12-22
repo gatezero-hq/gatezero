@@ -22,7 +22,7 @@
 #     currency, or keep the agent on USD charges.
 #   * Budget state is kept in memory (it resets when GateZero restarts).
 #
-# Tool names follow the Stripe MCP server (`npx -y @stripe/mcp --tools=all`).
+# Tool names follow the Stripe MCP server (`npx -y @stripe/mcp@0.2.4 --tools=all`).
 # Check `tools/list` for the version you run and adjust. The API key is
 # injected from GateZero's environment, never passed on the command line.
 
@@ -35,7 +35,7 @@ default: deny
 servers:
   stripe:
     command: npx
-    args: ["-y", "@stripe/mcp", "--tools=all"]
+    args: ["-y", "@stripe/mcp@0.2.4", "--tools=all"]
     credentials:
       STRIPE_SECRET_KEY: { from: env, key: GATEZERO_STRIPE_SECRET_KEY }
 

@@ -4,7 +4,7 @@
 
 ```bash
 node dist/cli.js learn --server github --out github.yaml --credential-env GITHUB_PERSONAL_ACCESS_TOKEN \
-  -- npx -y @modelcontextprotocol/server-github
+  -- npx -y @modelcontextprotocol/server-github@2025.4.8
 ```
 
 Point your MCP client at this command. Learn mode is **observe-only by default**: it proxies `tools/list` and records the tool names, but **denies every `tools/call`** (the requested name is still recorded).

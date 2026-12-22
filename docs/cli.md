@@ -17,7 +17,7 @@ Generated from `gatezero --help` and the per-command help (`gatezero <command> -
 | Hard budget envelopes and delegated spend mandates (integer minor units, two-phase reservation) | `budget:` policy block, `GET /budget`, console readout |
 | Multi-agent delegation chains with strict scope narrowing | `token mint`, `token delegate`, `token verify` |
 | Blast-radius circuit breaker, rate limits, global kill-switch | `kill-switch status / trip / reset` |
-| Zero-config local MCP security scanner (secrets, taint combos, unpinned packages, unbounded tools) | `scan` (`npx gatezero-core scan`), `scan --fix`, `scan --probe` |
+| Zero-config local MCP security scanner (secrets, taint combos, unpinned packages, unbounded tools) | `scan` (`npx gatezero-core@0.3.2 scan`), `scan --fix`, `scan --probe` |
 | Tool schema pinning & rug-pull / tool-poisoning protection | `schema_pinning:` policy block, `pin` |
 | Zero standing secrets: OAuth 2.1 scoped token broker (client credentials, RFC 8693 token exchange) + encrypted local vault | `broker:` policy block, `broker_auth` rules, `vault set / list / remove` |
 | Ed25519-signed AIUC-1 / EU DORA / SOC 2 evidence bundle with offline verifier | `compliance export / verify` |
@@ -108,7 +108,7 @@ The approval token is read from --token-env / --approval-token-env
 gatezero scan - read-only security scanner for local MCP client configs
 
 Usage:
-  npx gatezero-core scan [path] [options]
+  npx gatezero-core@0.3.2 scan [path] [options]
 
   With no path, scans the current directory (.mcp.json, .cursor/mcp.json,
   .vscode/mcp.json) and the user-level configs of Claude Desktop, Claude Code,

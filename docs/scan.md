@@ -1,11 +1,11 @@
-# 3-second check: `npx gatezero-core scan`
+# 3-second check: `npx gatezero-core@0.3.2 scan`
 
 [← GateZero README](../README.md) · [All docs](README.md)
 
 Find out what your AI agents can reach right now. No install, no config, no network:
 
 ```bash
-npx gatezero-core scan
+npx gatezero-core@0.3.2 scan
 ```
 
 It reads (never modifies, never executes) the MCP configs of Claude Desktop, Claude Code, Cursor, VS Code and Windsurf on Windows, macOS and Linux, plus `.mcp.json` / `.cursor/mcp.json` / `.vscode/mcp.json` in the current directory, and reports:

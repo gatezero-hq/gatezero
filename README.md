@@ -25,8 +25,8 @@ GateZero sits between your agent (Claude Desktop, Claude Code, Cursor, any MCP o
 No install, no config, no network. It reads (never modifies, never executes) the MCP configs of Claude Desktop, Claude Code, Cursor, VS Code and Windsurf:
 
 ```bash
-npx gatezero-core scan          # what can your agents reach right now?
-npx gatezero-core scan --fix    # write a fail-closed policy + a wrapped MCP config next to you
+npx gatezero-core@0.3.2 scan          # what can your agents reach right now?
+npx gatezero-core@0.3.2 scan --fix    # write a fail-closed policy + a wrapped MCP config next to you
 ```
 
 ```
