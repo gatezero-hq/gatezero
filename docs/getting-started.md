@@ -31,7 +31,7 @@ attacker edits line 3 ("deny" → "allow") in a copy:  TAMPERING DETECTED  line 
 
 ## Use it with Claude Desktop / Cursor (stdio)
 
-From a clone, run `npm run build` first and use `node dist/cli.js` wherever this guide says `gatezero` (or `npx gatezero-core@0.3.2` from npm).
+From a clone, run `npm run build` first and use `node dist/cli.js` wherever this guide says `gatezero` (or `npx gatezero-core@0.3.3` from npm).
 
 **1. Write a policy.** Start from [`policies/example-github.yaml`](../policies/example-github.yaml):
 

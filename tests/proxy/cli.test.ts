@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -122,7 +123,8 @@ describe("usage errors", () => {
   it("--version prints to stdout", async () => {
     const io = captureIO();
     expect(await main(["--version"], io)).toBe(0);
-    expect(io.out()).toBe("0.3.1\n");
+    const pkg = JSON.parse(readFileSync(join(REPO_ROOT, "package.json"), "utf8")) as { version: string };
+    expect(io.out()).toBe(`${pkg.version}\n`);
   });
 
   it("--help lists every subcommand, including a2a run and a2a pin", async () => {

@@ -1,0 +1,78 @@
+name: GateZero MCP Scan
+description: Read-only security scan of MCP client configs (secrets, taint combos, unpinned packages, unbounded tools), mapped to the OWASP MCP Top 10.
+author: GateZero
+branding:
+  icon: shield
+  color: gray-dark
+
+inputs:
+  path:
+    description: Config file or project directory to scan, relative to the workspace.
+    required: false
+    default: "."
+  format:
+    description: "Report format: owasp (Markdown, also written to the job summary), text, or json."
+    required: false
+    default: owasp
+  version:
+    description: Exact gatezero-core npm version to run (never a range or dist-tag).
+    required: false
+    default: "0.3.3"
+  fail-on-findings:
+    description: "true: fail the step on any CRITICAL or HIGH finding (passes --strict)."
+    required: false
+    default: "true"
+  probe:
+    description: "true: also start each stdio server to read its tools/list (--probe). EXECUTES the configured commands."
+    required: false
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    - name: GateZero scan
+      shell: bash
+      env:
+        GZ_PATH: ${{ inputs.path }}
+        GZ_FORMAT: ${{ inputs.format }}
+        GZ_VERSION: ${{ inputs.version }}
+        GZ_FAIL_ON_FINDINGS: ${{ inputs.fail-on-findings }}
+        GZ_PROBE: ${{ inputs.probe }}
+      run: |
+        set -euo pipefail
+
+        fail() { echo "::error title=GateZero scan::$1"; exit 2; }
+
+        # Validate every input; anything unexpected fails closed.
+        [[ "$GZ_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || fail "invalid version input (expected an exact semver such as 0.3.3)"
+        case "$GZ_FORMAT" in owasp|text|json) ;; *) fail "invalid format input (expected owasp, text or json)" ;; esac
+        case "$GZ_FAIL_ON_FINDINGS" in true|false) ;; *) fail "invalid fail-on-findings input (expected true or false)" ;; esac
+        case "$GZ_PROBE" in true|false) ;; *) fail "invalid probe input (expected true or false)" ;; esac
+        [[ -n "$GZ_PATH" ]] || fail "path input must not be empty"
+
+        command -v node >/dev/null 2>&1 || fail "Node.js >= 20 is required (add actions/setup-node before this step)"
+        node_major="$(node -p 'process.versions.node.split(".")[0]')"
+        [[ "$node_major" =~ ^[0-9]+$ ]] && (( node_major >= 20 )) || fail "Node.js >= 20 is required (found $(node --version))"
+
+        args=(scan --format "$GZ_FORMAT")
+        if [[ "$GZ_FAIL_ON_FINDINGS" == "true" ]]; then args+=(--strict); fi
+        if [[ "$GZ_PROBE" == "true" ]]; then
+          echo "::warning title=GateZero scan::--probe starts the configured MCP servers (it executes their commands)"
+          args+=(--probe)
+        fi
+        # "--" ends option parsing: the path can never be read as a flag.
+        args+=(-- "$GZ_PATH")
+
+        report="$(mktemp "${RUNNER_TEMP:-/tmp}/gatezero-scan.XXXXXX")"
+        trap 'rm -f "$report"' EXIT
+
+        set +e
+        npx --yes "gatezero-core@${GZ_VERSION}" "${args[@]}" > "$report"
+        code=$?
+        set -e
+
+        cat "$report"
+        if [[ "$GZ_FORMAT" == "owasp" && -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+          cat "$report" >> "$GITHUB_STEP_SUMMARY"
+        fi
+        exit "$code"

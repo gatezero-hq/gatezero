@@ -49,7 +49,7 @@
  *   gatezero kill-switch reset --actor <name> --url <url> [--token-env <ENV>]
  *   gatezero learn --server <serverId> --out <policy.yaml> [--force] [--passthrough]
  *                [--credential-env <ENV>]... -- <command> [args...]
- *   gatezero scan [path] [--config <file>]... [--json] [--strict] [--probe]
+ *   gatezero scan [path] [--config <file>]... [--json] [--format text|json|owasp] [--strict] [--probe]
  *                [--fix [--out-dir <dir>] [--force]]
  *   gatezero pin (--policy <path> --server <id> [--update] | --server <id> [--credential-env <ENV>]... -- <command> [args...])
  *   gatezero vault (set <name> [--from-env <VAR>] | list | remove <name>) [--vault <path>] [--passphrase-env <ENV>]
@@ -109,7 +109,10 @@ import {
   FixFileExistsError,
   generateFix,
   hasBlockingFindings,
+  displayPath,
   renderJson,
+  renderOwaspJson,
+  renderOwaspMarkdown,
   renderText,
   runScan,
   writeFix,
@@ -214,7 +217,7 @@ Usage:
   gatezero approve list --url <url> [--token-env <ENV>]
   gatezero approve decide <id> (--allow | --deny) --approver <name> --url <url>
                [--token-env <ENV>] [--comment <text>]
-  gatezero scan [path] [--config <file>]... [--json] [--strict] [--probe]
+  gatezero scan [path] [--config <file>]... [--json] [--format text|json|owasp] [--strict] [--probe]
                [--fix [--out-dir <dir>] [--force]]
                Read-only security scan of local MCP client configs (see gatezero scan --help)
   gatezero pin --policy <path> --server <id> [--update]
@@ -1553,7 +1556,9 @@ Usage:
 
 Options:
   --config <file>     Scan this config file (repeatable; disables auto-discovery)
-  --json              Machine-readable JSON report on stdout
+  --json              Machine-readable JSON report on stdout (same as --format json)
+  --format <fmt>      text (default), json, or owasp: findings grouped by OWASP
+                      MCP Top 10 category as Markdown (with --json: as JSON)
   --strict            Exit with code 1 if any CRITICAL or HIGH finding is reported
   --probe             Start each stdio server, read its tools/list (no tool is ever
                       called), detect tool poisoning and print exact schema pins.
@@ -1589,6 +1594,7 @@ async function scanCommand(args: readonly string[], io: CliIO): Promise<number> 
     {
       config: { type: "string", multiple: true },
       json: { type: "boolean" },
+      format: { type: "string" },
       strict: { type: "boolean" },
       probe: { type: "boolean" },
       "probe-timeout": { type: "string" },
@@ -1606,8 +1612,13 @@ async function scanCommand(args: readonly string[], io: CliIO): Promise<number> 
   if (positionals.length > 1) throw new UsageError("scan takes at most one path");
   const timeoutText = values["probe-timeout"];
   if (timeoutText !== undefined && (!/^\d+$/.test(timeoutText) || Number(timeoutText) < 100)) throw new UsageError(`Invalid --probe-timeout: ${timeoutText}`);
+  const format = values.format ?? (values.json === true ? "json" : "text");
+  if (format !== "text" && format !== "json" && format !== "owasp") throw new UsageError(`Invalid --format: ${format} (expected text, json or owasp)`);
+  if (values.json === true && format === "text") throw new UsageError("--json cannot be combined with --format text");
   const env = scanEnv(io);
-  const json = values.json === true;
+  const json = values.json === true || format === "json";
+  // Anything but the human text report keeps stdout clean for redirection / piping.
+  const machine = format !== "text";
 
   const { report, configs } = await runScan(env, {
     ...(values.config !== undefined ? { configs: values.config } : {}),
@@ -1617,13 +1628,21 @@ async function scanCommand(args: readonly string[], io: CliIO): Promise<number> 
   });
 
   const color = !json && (io.stdout as { isTTY?: boolean }).isTTY === true && io.env["NO_COLOR"] === undefined;
-  io.stdout.write(json ? renderJson(report) : renderText(report, { color, home: env.home, suggestFix: values.fix !== true }));
+  io.stdout.write(
+    format === "owasp"
+      ? json
+        ? renderOwaspJson(report)
+        : renderOwaspMarkdown(report, { displayPath: (p) => displayPath(p, env.home) })
+      : json
+        ? renderJson(report)
+        : renderText(report, { color, home: env.home, suggestFix: values.fix !== true }),
+  );
 
   if (values.fix === true) {
     const outDir = resolve(values["out-dir"] ?? env.cwd);
     const policyPath = join(outDir, FIX_POLICY_FILE);
     const wrapperPath = join(outDir, FIX_WRAPPER_FILE);
-    const log = (line: string): void => void (json ? io.stderr : io.stdout).write(`${line}\n`);
+    const log = (line: string): void => void (machine ? io.stderr : io.stdout).write(`${line}\n`);
     let fix;
     try {
       fix = generateFix({ configs, probes: report.probes, policyPath });

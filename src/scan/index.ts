@@ -15,6 +15,7 @@ export * from "./checks.js";
 export * from "./report.js";
 export * from "./fix.js";
 export * from "./probe.js";
+export * from "./owasp.js";
 
 export interface ScanOptions extends DiscoverOptions {
   /** Connect to stdio servers and inspect their tools (executes them). Default false. */

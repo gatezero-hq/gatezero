@@ -25,8 +25,8 @@ GateZero sits between your agent (Claude Desktop, Claude Code, Cursor, any MCP o
 No install, no config, no network. It reads (never modifies, never executes) the MCP configs of Claude Desktop, Claude Code, Cursor, VS Code and Windsurf:
 
 ```bash
-npx gatezero-core@0.3.2 scan          # what can your agents reach right now?
-npx gatezero-core@0.3.2 scan --fix    # write a fail-closed policy + a wrapped MCP config next to you
+npx gatezero-core@0.3.3 scan          # what can your agents reach right now?
+npx gatezero-core@0.3.3 scan --fix    # write a fail-closed policy + a wrapped MCP config next to you
 ```
 
 ```
@@ -43,6 +43,18 @@ npx gatezero-core@0.3.2 scan --fix    # write a fail-closed policy + a wrapped M
 ```
 
 `--fix` never touches your IDE config, never overwrites a file and never copies a secret value. It writes `gatezero-policy.yaml` (default deny, destructive tools denied, writes behind approval, schema pinning on) and `mcp.gatezero.json` (the same servers wrapped by `gatezero run`). Details: [docs/scan.md](docs/scan.md). Wiring GateZero into a client by hand: [docs/getting-started.md](docs/getting-started.md).
+
+**In CI**: add `.github/workflows/mcp-security.yml` to fail a PR on any CRITICAL/HIGH finding. The OWASP MCP Top 10 report also goes to the job summary ([details](docs/scan.md#ci-github-actions)):
+
+```yaml
+on: [push, pull_request]
+jobs:
+  mcp-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: gatezero-hq/gatezero@v0.3.3
+```
 
 ## Raw MCP vs. GateZero
 
