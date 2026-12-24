@@ -1,5 +1,5 @@
 name: GateZero MCP Scan
-description: Read-only security scan of MCP client configs (secrets, taint combos, unpinned packages, unbounded tools), mapped to the OWASP MCP Top 10.
+description: Offline MCP config security scan (secrets, taint combos, unpinned packages) mapped to OWASP MCP Top 10.
 author: GateZero
 branding:
   icon: shield
