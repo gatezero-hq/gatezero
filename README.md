@@ -11,7 +11,7 @@
 
 ### Live Demo: Blocking an MCP Prompt Injection in `<1ms`
 ![GateZero live prompt injection defense demo](docs/demo.gif)
-*Real `npm run demo` run: `delete_repository` blocked in `0.079 ms`, `GITHUB_TOKEN` redacted, backdoor issue held for human approval, tamper-evident SHA-256 audit chain verified.*
+*Real `npm run demo` run: `delete_repository` blocked (`0.119 ms` policy eval), `GITHUB_TOKEN` redacted, backdoor issue held for human approval, tamper-evident SHA-256 audit chain verified.*
 
 GateZero sits between your agent (Claude Desktop, Claude Code, Cursor, any MCP or A2A client) and the servers it calls:
 - Agents never hold the downstream credentials.
@@ -28,6 +28,10 @@ No install, no config, no network. It reads (never modifies, never executes) the
 npx gatezero-core@0.3.3 scan          # what can your agents reach right now?
 npx gatezero-core@0.3.3 scan --fix    # write a fail-closed policy + a wrapped MCP config next to you
 ```
+
+![GateZero OWASP scan, --fix, and offline ActionReceipt v1 verification demo](docs/assets/gatezero-demo.gif)
+*Offline OWASP MCP Top 10 scan (`--format owasp`), non-destructive `--fix`, and zero-network Ed25519 `ActionReceipt` v1 verification.*
+
 
 ```
  CRITICAL  PLAINTEXT_SECRET_IN_CONFIG  ~/.cursor/mcp.json › github
