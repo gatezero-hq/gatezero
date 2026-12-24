@@ -6,6 +6,19 @@
 export * from "./envelope.js";
 export * from "./registry.js";
 export * from "./verifier.js";
+// Offline ActionReceipt v1 verification (docs/action-receipt-spec.md). Same bindings as the package root.
+export {
+  verifyActionReceipt,
+  ActionReceiptSchema,
+  receiptHash,
+  resultForReceipt,
+  RECEIPT_DOMAIN,
+  RECEIPT_VERSION,
+  type ActionReceipt,
+  type ReceiptFailureCode,
+  type ReceiptVerifyResult,
+  type VerifyReceiptOptions,
+} from "../receipts/receipt.js";
 // Offline accountability verification: action receipt -> reversal receipt / remediation claim.
 export {
   verifyAccountabilityChain,

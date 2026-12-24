@@ -92,6 +92,8 @@ Full method and numbers: [docs/mcp-attack-report.md](docs/mcp-attack-report.md).
 The rest of the docs:
 - **Operations:** [human approvals](docs/approvals.md) · [Streamable HTTP](docs/http.md) · [delegation & kill-switch](docs/delegation-and-limits.md)
 - **Evidence:** [signed audit logs & receipts](docs/audit-and-receipts.md)
+- **Open receipt format:** [ActionReceipt v1 spec](docs/action-receipt-spec.md) · [JSON Schema](schemas/action-receipt-v1.schema.json) · [test vector](docs/action-receipt-spec.md#11-test-vector)
+  Any platform or auditor can verify GateZero receipts offline (Ed25519 + RFC 8785 canonical JSON) without trusting the agent, the LLM or GateZero.
 - **Policies:** [policy generator](docs/learn.md)
 - **Reference:** [CLI reference](docs/cli.md) · [architecture](docs/architecture.md) · [all docs](docs/README.md)
 

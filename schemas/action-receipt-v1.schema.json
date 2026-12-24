@@ -1,0 +1,168 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/gatezero-hq/gatezero/main/schemas/action-receipt-v1.schema.json",
+  "title": "GateZero ActionReceipt v1",
+  "description": "Structural schema of a GateZero ActionReceipt (receiptVersion \"1.0\"). Passing this schema is necessary but NOT sufficient: a verifier must also apply the semantic checks and the Ed25519 signature verification in docs/action-receipt-spec.md. String lengths are Unicode code points. Integers are restricted to the IEEE-754 safe range.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "receiptVersion",
+    "receiptId",
+    "requestId",
+    "issuedAt",
+    "server",
+    "tool",
+    "argsHash",
+    "resultHash",
+    "isError",
+    "policyHash",
+    "matchedRuleId",
+    "effect",
+    "auditSeq",
+    "auditEntryHash",
+    "keyId",
+    "signature"
+  ],
+  "properties": {
+    "receiptVersion": { "description": "Format version. Anything other than \"1.0\" is rejected.", "const": "1.0" },
+    "receiptId": { "description": "Unique id of this receipt.", "$ref": "#/$defs/uuid" },
+    "requestId": { "description": "Gateway request id; equals the requestId of the linked audit entry.", "$ref": "#/$defs/uuid" },
+    "issuedAt": { "description": "When the receipt was signed.", "$ref": "#/$defs/isoUtc" },
+    "server": { "description": "Downstream server id (for A2A: the peer id).", "type": "string", "minLength": 1, "maxLength": 64 },
+    "tool": { "description": "Tool name (for A2A: the JSON-RPC method).", "type": "string", "minLength": 1, "maxLength": 256 },
+    "argsHash": { "description": "sha256(JCS(arguments)) of the arguments as executed.", "$ref": "#/$defs/hex64" },
+    "resultHash": { "description": "sha256(JCS(result)) of the scrubbed result as returned to the agent, excluding _meta.gatezero.", "$ref": "#/$defs/hex64" },
+    "isError": { "description": "The downstream call returned an error result.", "type": "boolean" },
+    "policyHash": { "description": "sha256 of the exact policy file bytes that authorized the call.", "$ref": "#/$defs/hex64" },
+    "matchedRuleId": { "description": "Id of the policy rule that authorized the call.", "type": "string", "minLength": 1, "maxLength": 128 },
+    "effect": { "description": "allow: authorized by policy alone; require_approval: authorized by a human approval.", "enum": ["allow", "require_approval"] },
+    "approval": { "$ref": "#/$defs/approval" },
+    "delegation": { "$ref": "#/$defs/delegation" },
+    "spend": { "$ref": "#/$defs/spend" },
+    "integrity": { "description": "Integrity of the agent session including this call's own output (a call to an untrusted source is itself reported untrusted).", "enum": ["trusted", "untrusted"] },
+    "taintSources": {
+      "description": "Provenance of untrusted content in the session (names and ids only).",
+      "type": "array",
+      "maxItems": 32,
+      "items": { "$ref": "#/$defs/taintSource" }
+    },
+    "declassifiedBy": { "description": "Approver who released a call made from an untrusted session.", "type": "string", "minLength": 1, "maxLength": 128 },
+    "reversibility": { "description": "How the action can be undone.", "enum": ["reversible", "compensable", "irreversible"] },
+    "accountability": { "$ref": "#/$defs/accountability" },
+    "compensationPlan": { "$ref": "#/$defs/compensationPlan" },
+    "auditSeq": { "description": "seq of the linked execution_result audit entry.", "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+    "auditEntryHash": { "description": "entryHash of the linked execution_result audit entry.", "$ref": "#/$defs/hex64" },
+    "keyId": { "description": "First 16 hex characters of sha256(SPKI DER of the Ed25519 public key).", "type": "string", "pattern": "^[0-9a-f]{16}$" },
+    "signature": { "description": "Ed25519 signature, unpadded base64url (64 bytes).", "type": "string", "pattern": "^[A-Za-z0-9_-]{86}$" }
+  },
+  "allOf": [
+    {
+      "$comment": "A human-approved receipt carries its approval.",
+      "if": { "required": ["effect"], "properties": { "effect": { "const": "require_approval" } } },
+      "then": { "required": ["approval"] }
+    },
+    {
+      "$comment": "A policy-allowed receipt carries no approval.",
+      "if": { "required": ["effect"], "properties": { "effect": { "const": "allow" } } },
+      "then": { "not": { "required": ["approval"] } }
+    },
+    {
+      "$comment": "Untrusted receipts name at least one taint source; all others carry none.",
+      "if": { "required": ["integrity"], "properties": { "integrity": { "const": "untrusted" } } },
+      "then": { "required": ["taintSources"], "properties": { "taintSources": { "minItems": 1 } } },
+      "else": { "properties": { "taintSources": { "maxItems": 0 } } }
+    },
+    {
+      "$comment": "Declassification only on an untrusted, human-approved call (approverId equality is a semantic check).",
+      "if": { "required": ["declassifiedBy"] },
+      "then": { "required": ["integrity", "approval"], "properties": { "integrity": { "const": "untrusted" } } }
+    },
+    {
+      "$comment": "Only successful compensable calls carry a compensation plan.",
+      "if": { "required": ["compensationPlan"] },
+      "then": { "required": ["reversibility"], "properties": { "reversibility": { "const": "compensable" }, "isError": { "const": false } } }
+    }
+  ],
+  "$defs": {
+    "hex64": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "uuid": { "type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$" },
+    "isoUtc": { "description": "ISO-8601 UTC with milliseconds (shape only).", "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$" },
+    "currency": { "type": "string", "pattern": "^[A-Z]{3}$" },
+    "minorUnits": { "description": "Non-negative safe integer amount in currency minor units.", "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+    "approval": {
+      "description": "The human approval that authorized the call.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["approvalId", "approverId", "approvedAt", "argsHash"],
+      "properties": {
+        "approvalId": { "type": "string", "pattern": "^[0-9a-f]{32}$" },
+        "approverId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "approvedAt": { "$ref": "#/$defs/isoUtc" },
+        "argsHash": { "description": "Argument hash the approval was bound to; must equal the receipt's argsHash (semantic check).", "$ref": "#/$defs/hex64" }
+      }
+    },
+    "delegation": {
+      "description": "Verified delegation chain that initiated the call.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["rootPrincipal", "subject", "depth", "chainPath"],
+      "properties": {
+        "rootPrincipal": { "type": "string", "minLength": 1, "maxLength": 256 },
+        "subject": { "type": "string", "minLength": 1, "maxLength": 256 },
+        "depth": { "type": "integer", "minimum": 0, "maximum": 16 },
+        "chainPath": { "type": "array", "minItems": 1, "maxItems": 17, "items": { "type": "string", "minLength": 1, "maxLength": 256 } }
+      }
+    },
+    "spend": {
+      "description": "Amount committed against the budget for this call.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["amountMinor", "currency"],
+      "properties": {
+        "amountMinor": { "$ref": "#/$defs/minorUnits" },
+        "currency": { "$ref": "#/$defs/currency" }
+      }
+    },
+    "taintSource": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tool", "server", "requestId", "labels", "timestamp"],
+      "properties": {
+        "tool": { "type": "string", "minLength": 1, "maxLength": 256 },
+        "server": { "type": "string", "minLength": 1, "maxLength": 256 },
+        "requestId": { "type": "string", "minLength": 1, "maxLength": 256 },
+        "labels": {
+          "type": "array",
+          "maxItems": 16,
+          "items": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$" }
+        },
+        "timestamp": { "$ref": "#/$defs/isoUtc" }
+      }
+    },
+    "accountability": {
+      "description": "Who answers for the call, and up to what amount.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["owner"],
+      "properties": {
+        "owner": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "liabilityCapMinor": { "$ref": "#/$defs/minorUnits" },
+        "currency": { "$ref": "#/$defs/currency" }
+      },
+      "dependentRequired": { "liabilityCapMinor": ["currency"], "currency": ["liabilityCapMinor"] }
+    },
+    "compensationPlan": {
+      "description": "Sealed compensating action. Its arguments are the only plaintext values a receipt can carry.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["server", "tool", "arguments", "argumentsHash", "expiresAt"],
+      "properties": {
+        "server": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "tool": { "type": "string", "minLength": 1, "maxLength": 256 },
+        "arguments": { "type": "object", "propertyNames": { "minLength": 1, "maxLength": 64 } },
+        "argumentsHash": { "description": "sha256(JCS(arguments)) (semantic check).", "$ref": "#/$defs/hex64" },
+        "expiresAt": { "$ref": "#/$defs/isoUtc" }
+      }
+    }
+  }
+}
