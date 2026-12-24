@@ -29,3 +29,4 @@
 - [Accountability & reversibility (rollback, remediation claims)](accountability.md)
 - [Counterparty verification (`gatezero-core/verify`)](verify.md)
 - [Compliance evidence pack (AIUC-1, EU DORA, SOC 2)](compliance.md)
+- [Comparison with other MCP security approaches](comparison.md)
