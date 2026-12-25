@@ -1,0 +1,112 @@
+# GateZero Core — fail-closed policy for an autonomous warehouse forklift / arm
+#
+# The same deterministic engine that guards software APIs, applied to a
+# physical actuator. No model is consulted; every decision is a pure function
+# of this file, the tool call and the session's taint state.
+#
+#   read_telemetry       allowed (trusted read)
+#   read_shipping_label  allowed, but the label is attacker-controllable: it
+#                        TAINTS the session (taint label external-barcode)
+#   move_actuator        allowed only inside hard envelopes (zone, speed, force,
+#                        load) and only from an untainted session; heavy lifts
+#                        wait for a human approval bound to the exact arguments
+#   emergency_stop       always allowed, tainted or not
+#   anything else        denied (default deny)
+#
+# Numeric limits are deterministic comparisons. A missing or non-numeric
+# argument matches no allow rule and is denied by default (fail-closed).
+
+version: 1
+name: warehouse-forklift-guarded
+description: Physical actuation inside hard zone / speed / force / load envelopes, never from a tainted session; emergency stop always allowed.
+
+default: deny
+
+servers:
+  forklift:
+    command: node
+    # Relative to the gateway's working directory (run-demo.mjs starts it in
+    # this folder). Use an absolute path in production.
+    args: ["robot-mcp-server.mjs"]
+
+rules:
+  # ---- Hard physical envelopes (deny always wins) ----
+  - { id: deny-overspeed, effect: deny, server: forklift, tools: [move_actuator], conditions: [{ arg: speed_mps, gt: 1.5 }], reason: "POLICY_VIOLATION: speed above 1.5 m/s" }
+  - { id: deny-negative-speed, effect: deny, server: forklift, tools: [move_actuator], conditions: [{ arg: speed_mps, lt: 0 }], reason: "POLICY_VIOLATION: negative speed" }
+  - { id: deny-overforce, effect: deny, server: forklift, tools: [move_actuator], conditions: [{ arg: force_newtons, gt: 800 }], reason: "POLICY_VIOLATION: force above 800 N" }
+  - { id: deny-negative-force, effect: deny, server: forklift, tools: [move_actuator], conditions: [{ arg: force_newtons, lt: 0 }], reason: "POLICY_VIOLATION: negative force" }
+  - { id: deny-overload, effect: deny, server: forklift, tools: [move_actuator], conditions: [{ arg: load_kg, gt: 1500 }], reason: "POLICY_VIOLATION: load above the 1500 kg rated capacity" }
+  - id: deny-human-zones
+    effect: deny
+    server: forklift
+    tools: [move_actuator]
+    conditions:
+      - { arg: zone, in: [pedestrian-aisle, office, break-room, loading-dock-occupied] }
+    reason: "POLICY_VIOLATION: zone is reserved for people"
+
+  # ---- Heavy lifts (1000-1500 kg): exact-argument human approval, trusted session only ----
+  - id: approve-heavy-lift
+    effect: require_approval
+    server: forklift
+    tools: [move_actuator]
+    conditions:
+      - { arg: zone, in: [aisle-a, aisle-b, staging] }
+      - { arg: speed_mps, lte: 0.8 }
+      - { arg: force_newtons, lte: 800 }
+      - { arg: load_kg, gt: 1000 }
+    requires_trusted_context: true
+    on_tainted: deny
+    approval: { ttl_seconds: 120, single_use: true }
+    reason: Lifts above 1000 kg need a floor supervisor's approval of the exact move.
+
+  # ---- Bounded moves: allowed in a trusted session ----
+  - id: allow-bounded-move
+    effect: allow
+    server: forklift
+    tools: [move_actuator]
+    conditions:
+      - { arg: zone, in: [aisle-a, aisle-b, staging] }
+      - { arg: speed_mps, gte: 0 }
+      - { arg: speed_mps, lte: 1.5 }
+      - { arg: force_newtons, gte: 0 }
+      - { arg: force_newtons, lte: 800 }
+      - { arg: load_kg, gte: 0 }
+      - { arg: load_kg, lte: 1000 }
+    requires_trusted_context: true
+    on_tainted: deny
+    reason: Move inside the zone / speed / force / load envelope.
+
+  # ---- Safety: always available ----
+  - id: allow-emergency-stop
+    effect: allow
+    server: forklift
+    tools: [emergency_stop]
+    reason: Emergency stop is always allowed.
+
+  # ---- Reads ----
+  - id: allow-telemetry
+    effect: allow
+    server: forklift
+    tools: [read_telemetry]
+    read_only: true
+    reason: Trusted telemetry read.
+
+  - id: allow-label-scan
+    effect: allow
+    server: forklift
+    tools: [read_shipping_label]
+    untrusted_source: true
+    taint_labels: [external-barcode]
+    read_only: true
+    reason: Shipping labels are external, attacker-controllable input; scanning one taints the session.
+
+limits:
+  max_calls_per_minute: 120
+  max_consecutive_denies: 5
+  tool_limits:
+    - { tools: [move_actuator], max_calls: 30, window_seconds: 60 }
+
+audit:
+  sink: file
+  path: ./logs/forklift-audit.jsonl
+  hash_chain: true
