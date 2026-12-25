@@ -34,4 +34,4 @@ All guarantees are enforced in code and covered by the test suite (1300+ Vitest 
 **Next (planned)**
 - **Proof-of-Possession at the gateway too:** require the `X-GateZero-Proof` envelope (already enforced by `gatezero-core/verify` for counterparties) on `_meta.gatezero.delegation`.
 - **Persistent approval store** (and persistent breaker state) that survives restarts.
-- **Per-approver tokens/identity** (`gatezero-core@0.3.3` is published on npm; per-approver identity is still pending).
+- **Per-approver tokens/identity** (`gatezero-core@0.3.4` is published on npm; per-approver identity is still pending).

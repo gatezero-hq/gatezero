@@ -1,0 +1,132 @@
+# GateZero Core — fail-closed template for a trading / brokerage MCP server
+#
+# Goal:
+#   * market data, positions and order status are read freely,
+#   * every order (place / modify) waits for a human, and the approval is bound
+#     to the exact arguments (SHA-256 of the canonical JSON) for 5 minutes,
+#     single use: an agent cannot get "buy 1" approved and then send "buy 1000",
+#   * a hard USD envelope: at most $500.00 notional per order and $2,000.00 per
+#     rolling 24 hours (integer cents, never floating point),
+#   * news / social feeds are attacker-controllable text: reading them taints
+#     the session, and a tainted session can no longer place orders at all,
+#   * withdrawals, transfers, leverage changes and liquidations are refused.
+#
+# Budget note: GateZero prices an order from ONE integer argument. The template
+# assumes the order tools take `notional_cents` (integer, minor units). If your
+# server takes quantity + limit price instead, put a thin wrapper in front that
+# computes the notional, or change `arg`. An order WITHOUT a priceable
+# notional is DENIED (fail-closed), never forwarded unmetered.
+#
+# Tool names are generic; check `tools/list` of the server you run (or use
+# `gatezero learn`) and adjust. Anything not listed here is denied.
+
+version: 1
+name: mcp-trader-guarded
+description: Market reads allowed; every order human-approved on exact arguments inside a hard USD envelope; tainted sessions cannot trade; withdrawals denied.
+
+default: deny
+
+# Information Flow Control: once untrusted text (news, social posts) reaches
+# the agent, every tool that is not marked read_only needs a trusted session.
+isolate_untrusted_flow: true
+
+servers:
+  trader:
+    command: npx
+    args: ["-y", "<your-trading-mcp-server>@<exact-version>"]
+    credentials:
+      BROKER_API_KEY: { from: env, key: GATEZERO_BROKER_API_KEY }
+      BROKER_API_SECRET: { from: env, key: GATEZERO_BROKER_API_SECRET }
+
+rules:
+  # ---- Hard denies (always win) ----
+  - id: deny-money-movement
+    effect: deny
+    server: trader
+    tools: ["withdraw*", "*_withdrawal", "transfer*", "*_transfer", "deposit*", "create_ach_*", "*_wire"]
+    reason: Moving money in or out of the account is prohibited for agents.
+
+  - id: deny-account-risk-changes
+    effect: deny
+    server: trader
+    tools: ["close_all_positions", "liquidate*", "set_leverage", "set_margin*", "update_account*", "close_account", "enable_options*"]
+    reason: Liquidations, leverage / margin and account changes are prohibited for agents.
+
+  # ---- Order execution: exact-argument human approval, metered, trusted session only ----
+  - id: approve-orders
+    effect: require_approval
+    server: trader
+    tools: [place_order, submit_order, modify_order, replace_order]
+    requires_trusted_context: true
+    on_tainted: deny
+    approval: { ttl_seconds: 300, single_use: true }
+    accountability: { owner: trading-desk, liability_cap_cents: 50000, currency: USD }
+    reason: Every order needs a human approval bound to its exact arguments.
+
+  # Cancelling reduces exposure, so a tainted session may still ask a human
+  # for a one-shot declassification of exactly this call.
+  - id: approve-cancels
+    effect: require_approval
+    server: trader
+    tools: [cancel_order, cancel_all_orders]
+    on_tainted: require_approval
+    approval: { ttl_seconds: 120, single_use: true }
+    reason: Order cancellations need a human approval.
+
+  # ---- Untrusted market text: allowed, but taints the session ----
+  - id: allow-news-tainting
+    effect: allow
+    server: trader
+    tools: ["get_news*", "search_news", "get_social_*", "get_sentiment*"]
+    untrusted_source: true
+    taint_labels: [market-news]
+    read_only: true
+    reason: News and social feeds are attacker-controllable text; reading them taints the session.
+
+  # ---- Read-only market and account data ----
+  - id: allow-market-reads
+    effect: allow
+    server: trader
+    tools:
+      - "get_quote*"
+      - "get_bars"
+      - "get_order_book"
+      - "get_trades"
+      - "get_market_status"
+      - "get_asset*"
+      - "list_assets"
+      - "get_positions"
+      - "get_position"
+      - "get_account"
+      - "get_portfolio*"
+      - "list_orders"
+      - "get_order"
+    read_only: true
+    reason: Read-only market, position and order data.
+
+budget:
+  currency: USD
+  max_per_call_minor: 50000          # $500.00 hard ceiling per order (above: DENIED)
+  approval_ttl_seconds: 300
+  window_limit_minor: 200000         # $2,000.00 ...
+  window_seconds: 86400              # ... per rolling 24 hours, across all orders
+  cost_extractors:
+    - { tools: [place_order, submit_order, modify_order, replace_order], arg: notional_cents, unit: minor }
+
+limits:
+  max_calls_per_minute: 60
+  max_consecutive_denies: 5          # trips the breaker; stays tripped until a human resets it
+  tool_limits:
+    - { tools: [place_order, submit_order, modify_order, replace_order], max_calls: 20, window_seconds: 3600 }
+
+schema_pinning:
+  mode: enforce
+  detect_tool_poisoning: true
+
+audit:
+  sink: file
+  path: ./logs/gatezero-trader-audit.jsonl
+  hash_chain: true
+  redact:
+    keys: [token, authorization, password, secret, api_key, account_number]
+    detectors: [github_token, openai_key, anthropic_key, aws_access_key, jwt, private_key, email]

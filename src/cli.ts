@@ -49,7 +49,7 @@
  *   gatezero kill-switch reset --actor <name> --url <url> [--token-env <ENV>]
  *   gatezero learn --server <serverId> --out <policy.yaml> [--force] [--passthrough]
  *                [--credential-env <ENV>]... -- <command> [args...]
- *   gatezero scan [path] [--config <file>]... [--json] [--format text|json|owasp] [--strict] [--probe]
+ *   gatezero scan [path] [--config <file>]... [--json] [--format text|json|owasp|sarif] [--strict] [--probe]
  *                [--fix [--out-dir <dir>] [--force]]
  *   gatezero pin (--policy <path> --server <id> [--update] | --server <id> [--credential-env <ENV>]... -- <command> [args...])
  *   gatezero vault (set <name> [--from-env <VAR>] | list | remove <name>) [--vault <path>] [--passphrase-env <ENV>]
@@ -113,6 +113,7 @@ import {
   renderJson,
   renderOwaspJson,
   renderOwaspMarkdown,
+  renderSarif,
   renderText,
   runScan,
   writeFix,
@@ -217,7 +218,7 @@ Usage:
   gatezero approve list --url <url> [--token-env <ENV>]
   gatezero approve decide <id> (--allow | --deny) --approver <name> --url <url>
                [--token-env <ENV>] [--comment <text>]
-  gatezero scan [path] [--config <file>]... [--json] [--format text|json|owasp] [--strict] [--probe]
+  gatezero scan [path] [--config <file>]... [--json] [--format text|json|owasp|sarif] [--strict] [--probe]
                [--fix [--out-dir <dir>] [--force]]
                Read-only security scan of local MCP client configs (see gatezero scan --help)
   gatezero pin --policy <path> --server <id> [--update]
@@ -1557,8 +1558,9 @@ Usage:
 Options:
   --config <file>     Scan this config file (repeatable; disables auto-discovery)
   --json              Machine-readable JSON report on stdout (same as --format json)
-  --format <fmt>      text (default), json, or owasp: findings grouped by OWASP
-                      MCP Top 10 category as Markdown (with --json: as JSON)
+  --format <fmt>      text (default), json, owasp: findings grouped by OWASP
+                      MCP Top 10 category as Markdown (with --json: as JSON),
+                      or sarif: SARIF v2.1.0 for GitHub code scanning
   --strict            Exit with code 1 if any CRITICAL or HIGH finding is reported
   --probe             Start each stdio server, read its tools/list (no tool is ever
                       called), detect tool poisoning and print exact schema pins.
@@ -1613,7 +1615,7 @@ async function scanCommand(args: readonly string[], io: CliIO): Promise<number> 
   const timeoutText = values["probe-timeout"];
   if (timeoutText !== undefined && (!/^\d+$/.test(timeoutText) || Number(timeoutText) < 100)) throw new UsageError(`Invalid --probe-timeout: ${timeoutText}`);
   const format = values.format ?? (values.json === true ? "json" : "text");
-  if (format !== "text" && format !== "json" && format !== "owasp") throw new UsageError(`Invalid --format: ${format} (expected text, json or owasp)`);
+  if (format !== "text" && format !== "json" && format !== "owasp" && format !== "sarif") throw new UsageError(`Invalid --format: ${format} (expected text, json, owasp or sarif)`);
   if (values.json === true && format === "text") throw new UsageError("--json cannot be combined with --format text");
   const env = scanEnv(io);
   const json = values.json === true || format === "json";
@@ -1629,7 +1631,9 @@ async function scanCommand(args: readonly string[], io: CliIO): Promise<number> 
 
   const color = !json && (io.stdout as { isTTY?: boolean }).isTTY === true && io.env["NO_COLOR"] === undefined;
   io.stdout.write(
-    format === "owasp"
+    format === "sarif"
+      ? renderSarif(report, { cwd: env.cwd })
+      : format === "owasp"
       ? json
         ? renderOwaspJson(report)
         : renderOwaspMarkdown(report, { displayPath: (p) => displayPath(p, env.home) })

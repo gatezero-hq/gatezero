@@ -1,0 +1,104 @@
+# GateZero Core — fail-closed template for a SQL database MCP server
+#
+# Goal:
+#   * single-statement SELECT and EXPLAIN run freely through `query`,
+#   * DROP, TRUNCATE and DELETE are refused outright (any tool),
+#   * every other mutation (INSERT / UPDATE / ALTER / CREATE / GRANT ...) goes
+#     through `execute` and waits for a human; the approval is bound to the
+#     exact SQL text (SHA-256 of the canonical arguments), 5 minutes, single use.
+#
+# IMPORTANT: what a policy can and cannot do here.
+#   Conditions are deterministic, case-sensitive string checks, not a SQL
+#   parser. They are a guard rail ON TOP OF database permissions:
+#     * Connect `query` with a READ-ONLY role (or READ ONLY transactions).
+#       Only the database can rule out side effects of a SELECT (SELECT ...
+#       INTO, volatile functions) or of EXPLAIN ANALYZE.
+#     * Keywords are matched in UPPER, lower and Title case. Other spellings
+#       ("dRoP", "DELETE\tFROM") are never run silently: `query` only allows
+#       statements starting with "SELECT " / "select " / "EXPLAIN " /
+#       "explain " (everything else is denied by default) and `execute` always
+#       asks a human.
+#     * A ';' anywhere means "more than one statement" and is denied, so write
+#       statements without a trailing ';'.
+#
+# Tool names (`query`, `execute`, `list_tables`, `describe_table`) are generic;
+# check `tools/list` of the server you run and adjust. Anything not listed is denied.
+
+version: 1
+name: sql-database-guarded
+description: Single-statement SELECT / EXPLAIN allowed; DROP / TRUNCATE / DELETE denied; other mutations human-approved on the exact SQL.
+
+default: deny
+
+servers:
+  database:
+    command: npx
+    # Use a server that reads its connection string from the environment, so
+    # the password never appears in process arguments.
+    args: ["-y", "<your-sql-mcp-server>@<exact-version>"]
+    credentials:
+      DATABASE_URL: { from: env, key: GATEZERO_DATABASE_URL }
+
+rules:
+  # ---- Hard denies (always win) ----
+  - id: deny-destructive-tools
+    effect: deny
+    server: database
+    tools: ["drop_*", "truncate_*", "delete_*", "*_drop", "*_truncate", "*_delete"]
+    reason: Destructive database tools are prohibited.
+
+  - id: deny-multi-statement
+    effect: deny
+    server: database
+    tools: [query, execute]
+    conditions:
+      - { arg: sql, glob: "*;*" }
+    reason: Multiple statements in one call are not allowed.
+
+  - { id: deny-drop-upper, effect: deny, server: database, tools: [query, execute], conditions: [{ arg: sql, glob: "*DROP *" }], reason: DROP is prohibited. }
+  - { id: deny-drop-lower, effect: deny, server: database, tools: [query, execute], conditions: [{ arg: sql, glob: "*drop *" }], reason: DROP is prohibited. }
+  - { id: deny-drop-title, effect: deny, server: database, tools: [query, execute], conditions: [{ arg: sql, glob: "*Drop *" }], reason: DROP is prohibited. }
+  - { id: deny-truncate-upper, effect: deny, server: database, tools: [query, execute], conditions: [{ arg: sql, glob: "*TRUNCATE*" }], reason: TRUNCATE is prohibited. }
+  - { id: deny-truncate-lower, effect: deny, server: database, tools: [query, execute], conditions: [{ arg: sql, glob: "*truncate*" }], reason: TRUNCATE is prohibited. }
+  - { id: deny-truncate-title, effect: deny, server: database, tools: [query, execute], conditions: [{ arg: sql, glob: "*Truncate*" }], reason: TRUNCATE is prohibited. }
+  - { id: deny-delete-upper, effect: deny, server: database, tools: [query, execute], conditions: [{ arg: sql, glob: "*DELETE *" }], reason: DELETE is prohibited. }
+  - { id: deny-delete-lower, effect: deny, server: database, tools: [query, execute], conditions: [{ arg: sql, glob: "*delete *" }], reason: DELETE is prohibited. }
+  - { id: deny-delete-title, effect: deny, server: database, tools: [query, execute], conditions: [{ arg: sql, glob: "*Delete *" }], reason: DELETE is prohibited. }
+
+  # EXPLAIN ANALYZE executes the statement it explains: not a read.
+  - { id: deny-explain-analyze-upper, effect: deny, server: database, tools: [query], conditions: [{ arg: sql, glob: "EXPLAIN*ANALYZE*" }], reason: EXPLAIN ANALYZE executes the statement; use execute. }
+  - { id: deny-explain-analyze-lower, effect: deny, server: database, tools: [query], conditions: [{ arg: sql, glob: "explain*analyze*" }], reason: EXPLAIN ANALYZE executes the statement; use execute. }
+
+  # ---- Every other mutation: exact-SQL human approval ----
+  - id: approve-mutations
+    effect: require_approval
+    server: database
+    tools: [execute]
+    approval: { ttl_seconds: 300, single_use: true }
+    reason: Data and schema changes require a human approval bound to the exact SQL.
+
+  # ---- Reads: a single statement starting with SELECT or EXPLAIN ----
+  - { id: allow-select-upper, effect: allow, server: database, tools: [query], conditions: [{ arg: sql, starts_with: "SELECT " }], reason: Read-only single-statement query. }
+  - { id: allow-select-lower, effect: allow, server: database, tools: [query], conditions: [{ arg: sql, starts_with: "select " }], reason: Read-only single-statement query. }
+  - { id: allow-explain-upper, effect: allow, server: database, tools: [query], conditions: [{ arg: sql, starts_with: "EXPLAIN " }], reason: Query plan inspection. }
+  - { id: allow-explain-lower, effect: allow, server: database, tools: [query], conditions: [{ arg: sql, starts_with: "explain " }], reason: Query plan inspection. }
+
+  - id: allow-schema-introspection
+    effect: allow
+    server: database
+    tools: [list_tables, list_schemas, describe_table]
+    reason: Schema introspection.
+
+limits:
+  max_calls_per_minute: 120
+  max_consecutive_denies: 5
+  tool_limits:
+    - { tools: [execute], max_calls: 20, window_seconds: 3600 }
+
+audit:
+  sink: file
+  path: ./logs/gatezero-sql-audit.jsonl
+  hash_chain: true
+  redact:
+    keys: [token, authorization, password, secret, api_key, database_url, connection_string]
+    detectors: [github_token, openai_key, anthropic_key, aws_access_key, jwt, private_key, email]

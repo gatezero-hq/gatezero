@@ -1,0 +1,109 @@
+# GateZero Core — fail-closed template for a UniFi / network-controller MCP server
+#
+# Goal:
+#   * read-only telemetry (devices, clients, health, stats, events, current
+#     firewall / VLAN / WLAN configuration) is allowed,
+#   * every change to firewall rules, port forwards, VLANs / networks, WLANs,
+#     routing or device configuration waits for a human; the approval is bound
+#     to the exact arguments (SHA-256 of the canonical JSON), 5 minutes, single use,
+#   * destructive or hard-to-undo actions (factory reset, forget / remove
+#     device, restore backup, delete site) are refused outright,
+#   * a write budget: at most 10 approved config changes per hour.
+#
+# A misapplied firewall or VLAN change can lock you out of your own network:
+# keep an out-of-band path to the controller.
+#
+# Tool names are generic; check `tools/list` of the server you run (or use
+# `gatezero learn`) and adjust. Anything not listed here is denied.
+
+version: 1
+name: unifi-guarded
+description: Network telemetry allowed; firewall / VLAN / config writes human-approved on exact arguments; resets and device removal denied.
+
+default: deny
+
+servers:
+  unifi:
+    command: npx
+    args: ["-y", "<your-unifi-mcp-server>@<exact-version>"]
+    credentials:
+      UNIFI_API_KEY: { from: env, key: GATEZERO_UNIFI_API_KEY }
+
+rules:
+  # ---- Hard denies (always win) ----
+  - id: deny-destructive-resets
+    effect: deny
+    server: unifi
+    tools:
+      - "*factory_reset*"
+      - "reset_*"
+      - "forget_*"
+      - "remove_device*"
+      - "restore_backup*"
+      - "delete_site*"
+      - "delete_backup*"
+      - "*_ssh_*"
+    reason: Factory resets, device removal, backup restores and site deletion are prohibited for agents.
+
+  # ---- Config writes: exact-argument human approval ----
+  - id: approve-network-writes
+    effect: require_approval
+    server: unifi
+    tools:
+      - "create_firewall_*"
+      - "update_firewall_*"
+      - "delete_firewall_*"
+      - "create_port_forward*"
+      - "update_port_forward*"
+      - "delete_port_forward*"
+      - "create_network*"
+      - "update_network*"
+      - "delete_network*"
+      - "create_vlan*"
+      - "update_vlan*"
+      - "delete_vlan*"
+      - "create_wlan*"
+      - "update_wlan*"
+      - "delete_wlan*"
+      - "create_route*"
+      - "update_route*"
+      - "delete_route*"
+      - "update_device*"
+      - "set_*"
+    approval: { ttl_seconds: 300, single_use: true }
+    reason: Firewall, VLAN, WLAN, routing and device configuration changes need a human approval bound to the exact change.
+
+  - id: approve-device-operations
+    effect: require_approval
+    server: unifi
+    tools: ["restart_device*", "reboot_*", "upgrade_*", "block_client*", "unblock_client*", "kick_client*", "authorize_guest*"]
+    approval: { ttl_seconds: 300, single_use: true }
+    reason: Device restarts, firmware upgrades and client blocking interrupt connectivity and need a human approval.
+
+  # ---- Read-only telemetry ----
+  - id: allow-telemetry
+    effect: allow
+    server: unifi
+    tools: ["get_*", "list_*", "search_*", "describe_*"]
+    read_only: true
+    reason: Read-only network telemetry and configuration.
+
+limits:
+  max_calls_per_minute: 60
+  max_consecutive_denies: 5
+  tool_limits:
+    - tools: ["create_*", "update_*", "delete_*", "set_*", "restart_*", "reboot_*", "upgrade_*", "block_*", "unblock_*", "kick_*", "authorize_*"]
+      max_calls: 10
+      window_seconds: 3600
+
+schema_pinning:
+  mode: enforce
+  detect_tool_poisoning: true
+
+audit:
+  sink: file
+  path: ./logs/gatezero-unifi-audit.jsonl
+  hash_chain: true
+  redact:
+    keys: [token, authorization, password, secret, api_key, passphrase, x_passphrase, psk]
+    detectors: [github_token, openai_key, anthropic_key, aws_access_key, jwt, private_key, email]

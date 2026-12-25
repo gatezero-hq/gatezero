@@ -169,7 +169,7 @@ describe("gatezero scan --format owasp", () => {
   });
 
   it("rejects unknown or conflicting formats with a usage error", async () => {
-    expect((await cli(["--format", "sarif"], RISKY)).code).toBe(2);
+    expect((await cli(["--format", "xml"], RISKY)).code).toBe(2);
     expect((await cli(["--format", "text", "--json"], RISKY)).code).toBe(2);
   });
 });

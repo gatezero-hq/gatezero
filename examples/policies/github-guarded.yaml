@@ -1,0 +1,127 @@
+# GateZero Core — fail-closed template for GitHub + web fetch (prompt-injection guard)
+#
+# Goal:
+#   * issues, pull requests, comments, search results and fetched web pages are
+#     attacker-controllable text: reading them is allowed but TAINTS the session,
+#   * once tainted, merging a PR or pushing code is denied outright; filing an
+#     issue / comment or opening a PR needs a one-shot human declassification,
+#   * in a clean session every write still needs a human approval bound to the
+#     exact arguments (SHA-256 of the canonical JSON), 5 minutes, single use,
+#   * deleting repositories, branches or files, and force pushes, are refused.
+#
+# Why: the classic agent exfiltration path is "read a poisoned issue, then
+# push / merge / comment with the attacker's payload". Taint tracking makes the
+# second step structurally impossible, independent of what the model decides.
+#
+# Tool names follow @modelcontextprotocol/server-github@2025.4.8 and
+# mcp-server-fetch==2025.4.7; check `tools/list` of the versions you run.
+# Anything not listed here is denied.
+
+version: 1
+name: github-guarded
+description: Untrusted GitHub / web reads taint the session; tainted sessions cannot merge or push; writes human-approved on exact arguments; deletes denied.
+
+default: deny
+
+# Information Flow Control: after untrusted text reaches the agent, every tool
+# that is not marked read_only needs a trusted session.
+isolate_untrusted_flow: true
+
+servers:
+  github:
+    command: npx
+    args: ["-y", "@modelcontextprotocol/server-github@2025.4.8"]
+    credentials:
+      GITHUB_PERSONAL_ACCESS_TOKEN: { from: env, key: GATEZERO_GITHUB_TOKEN }
+  fetch:
+    command: uvx
+    args: ["mcp-server-fetch==2025.4.7"]
+
+rules:
+  # ---- Hard denies (always win) ----
+  - id: deny-destructive
+    effect: deny
+    server: github
+    tools: ["delete_*", "*_delete", "delete_repository", "delete_branch", "delete_file", "update_ref", "transfer_repository"]
+    reason: Destructive GitHub operations are prohibited.
+
+  - id: deny-force-push
+    effect: deny
+    server: github
+    tools: [push_files, create_or_update_file, update_pull_request_branch]
+    conditions:
+      - { arg: force, equals: true }
+    reason: Force pushes are prohibited.
+
+  # ---- Merge / push: exact-argument approval, trusted session only ----
+  - id: approve-merge-push
+    effect: require_approval
+    server: github
+    tools: [merge_pull_request, push_files, create_or_update_file, update_pull_request_branch, create_branch]
+    on_tainted: deny
+    approval: { ttl_seconds: 300, single_use: true }
+    reason: Merging and pushing need a human approval bound to the exact change, and never run in a tainted session.
+
+  # ---- Other writes: approval; a tainted session may ask for a one-shot declassification ----
+  - id: approve-writes
+    effect: require_approval
+    server: github
+    tools: [create_issue, update_issue, add_issue_comment, create_pull_request, update_pull_request, create_pull_request_review]
+    on_tainted: require_approval
+    approval: { ttl_seconds: 300, single_use: true }
+    reason: Issue, comment and pull request writes need a human approval bound to the exact text.
+
+  # ---- Untrusted reads: allowed, but taint the session ----
+  - id: allow-untrusted-github-reads
+    effect: allow
+    server: github
+    tools:
+      - get_issue
+      - list_issues
+      - get_issue_comments
+      - search_issues
+      - get_pull_request
+      - list_pull_requests
+      - get_pull_request_comments
+      - get_pull_request_reviews
+      - get_pull_request_files
+      - search_code
+    untrusted_source: true
+    taint_labels: [github-untrusted]
+    read_only: true
+    reason: Issues, pull requests, comments and search results can carry prompt injections; reading them taints the session.
+
+  - id: allow-untrusted-fetch
+    effect: allow
+    server: fetch
+    tools: [fetch]
+    untrusted_source: true
+    taint_labels: [external-web]
+    read_only: true
+    reason: Fetched web pages are attacker-controllable; fetching taints the session.
+
+  # ---- Repository reads (still read_only, so they work after taint) ----
+  - id: allow-repo-reads
+    effect: allow
+    server: github
+    tools: [get_file_contents, list_commits, get_commit, list_branches, search_repositories, get_pull_request_status]
+    read_only: true
+    reason: Read-only repository access.
+
+limits:
+  max_calls_per_minute: 60
+  max_consecutive_denies: 5
+  tool_limits:
+    - { tools: [merge_pull_request, push_files, create_or_update_file], max_calls: 10, window_seconds: 3600 }
+
+schema_pinning:
+  mode: enforce
+  detect_tool_poisoning: true
+
+audit:
+  sink: file
+  path: ./logs/gatezero-github-audit.jsonl
+  hash_chain: true
+  redact:
+    keys: [token, authorization, password, secret, api_key]
+    detectors: [github_token, openai_key, anthropic_key, aws_access_key, jwt, private_key, email]

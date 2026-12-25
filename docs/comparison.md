@@ -39,7 +39,7 @@ Every latency and attack-prevention claim in this repo can be verified locally w
 ```bash
 npm run benchmark   # 6/6 attack scenarios (raw MCP vs GateZero) + policy eval latency
 npm run demo        # Live prompt injection defense + tamper-evident audit chain
-npx gatezero-core@0.3.3 scan --format owasp
+npx gatezero-core@0.3.4 scan --format owasp
 ```
 
 See also: [Security Model](security-model.md) · [ActionReceipt v1 Spec](action-receipt-spec.md) · [MCP Attack Report](mcp-attack-report.md)

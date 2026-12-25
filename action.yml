@@ -1,5 +1,5 @@
 name: GateZero MCP Scan
-description: Offline MCP config security scan (secrets, taint combos, unpinned packages) mapped to OWASP MCP Top 10.
+description: Offline MCP config security scan (secrets, taint combos, unpinned packages) with SARIF code scanning alerts.
 author: GateZero
 branding:
   icon: shield
@@ -7,61 +7,112 @@ branding:
 
 inputs:
   path:
-    description: Config file or project directory to scan, relative to the workspace.
+    description: Config file or project directory to scan, relative to the workspace. Ignored when `config` is set.
     required: false
     default: "."
-  format:
-    description: "Report format: owasp (Markdown, also written to the job summary), text, or json."
+  config:
+    description: "Optional: scan exactly these config files (one per line; passed as --config, disables directory discovery)."
     required: false
-    default: owasp
-  version:
-    description: Exact gatezero-core npm version to run (never a range or dist-tag).
-    required: false
-    default: "0.3.3"
-  fail-on-findings:
-    description: "true: fail the step on any CRITICAL or HIGH finding (passes --strict)."
+    default: ""
+  strict:
+    description: "true: fail the step on any CRITICAL or HIGH finding (passes --strict). Scan errors always fail the step."
     required: false
     default: "true"
+  format:
+    description: "Report format: sarif (written to sarif-file, uploaded to code scanning), owasp (Markdown, also written to the job summary), text, or json."
+    required: false
+    default: sarif
+  sarif-file:
+    description: Where the SARIF report is written (format sarif only), relative to the workspace.
+    required: false
+    default: gatezero.sarif
+  upload-sarif:
+    description: "true: upload sarif-file to GitHub code scanning (format sarif only; needs `security-events: write`)."
+    required: false
+    default: "true"
+  version:
+    description: "gatezero-core npm version: an exact semver (default 0.3.4), or latest (not recommended: unpinned)."
+    required: false
+    default: "0.3.4"
   probe:
     description: "true: also start each stdio server to read its tools/list (--probe). EXECUTES the configured commands."
     required: false
     default: "false"
+  fail-on-findings:
+    description: "Deprecated alias of strict (kept for v0.3.3 workflows). When set, it overrides strict."
+    required: false
+    default: ""
+
+outputs:
+  exit-code:
+    description: Exit code of `gatezero scan` (0 clean or non-strict, 1 strict findings, 2 usage/scan error).
+    value: ${{ steps.scan.outputs.exit-code }}
+  sarif-file:
+    description: Path of the SARIF report (empty unless format is sarif and the scan completed).
+    value: ${{ steps.scan.outputs.sarif-file }}
 
 runs:
   using: composite
   steps:
     - name: GateZero scan
+      id: scan
       shell: bash
       env:
         GZ_PATH: ${{ inputs.path }}
-        GZ_FORMAT: ${{ inputs.format }}
-        GZ_VERSION: ${{ inputs.version }}
+        GZ_CONFIG: ${{ inputs.config }}
+        GZ_STRICT: ${{ inputs.strict }}
         GZ_FAIL_ON_FINDINGS: ${{ inputs.fail-on-findings }}
+        GZ_FORMAT: ${{ inputs.format }}
+        GZ_SARIF_FILE: ${{ inputs.sarif-file }}
+        GZ_UPLOAD: ${{ inputs.upload-sarif }}
+        GZ_VERSION: ${{ inputs.version }}
         GZ_PROBE: ${{ inputs.probe }}
       run: |
         set -euo pipefail
 
-        fail() { echo "::error title=GateZero scan::$1"; exit 2; }
+        # This step never fails on findings: it records the exit code so the
+        # SARIF upload still runs, and the final gate step fails the job.
+        fail() { echo "::error title=GateZero scan::$1"; echo "exit-code=2" >> "$GITHUB_OUTPUT"; exit 0; }
 
-        # Validate every input; anything unexpected fails closed.
-        [[ "$GZ_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || fail "invalid version input (expected an exact semver such as 0.3.3)"
-        case "$GZ_FORMAT" in owasp|text|json) ;; *) fail "invalid format input (expected owasp, text or json)" ;; esac
-        case "$GZ_FAIL_ON_FINDINGS" in true|false) ;; *) fail "invalid fail-on-findings input (expected true or false)" ;; esac
+        # Inputs reach this script through env vars, never ${{ }} interpolation.
+        # Anything unexpected fails closed (exit code 2 at the gate).
+        if [[ -n "$GZ_FAIL_ON_FINDINGS" ]]; then
+          echo "::warning title=GateZero scan::fail-on-findings is deprecated; use strict"
+          GZ_STRICT="$GZ_FAIL_ON_FINDINGS"
+        fi
+        if [[ "$GZ_VERSION" == "latest" ]]; then
+          echo "::notice title=GateZero scan::version: latest is not pinned; pin an exact version (e.g. version: 0.3.4) for reproducible CI"
+        else
+          [[ "$GZ_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || fail "invalid version input (expected latest or an exact semver such as 0.3.4)"
+        fi
+        case "$GZ_FORMAT" in sarif|owasp|text|json) ;; *) fail "invalid format input (expected sarif, owasp, text or json)" ;; esac
+        case "$GZ_STRICT" in true|false) ;; *) fail "invalid strict input (expected true or false)" ;; esac
+        case "$GZ_UPLOAD" in true|false) ;; *) fail "invalid upload-sarif input (expected true or false)" ;; esac
         case "$GZ_PROBE" in true|false) ;; *) fail "invalid probe input (expected true or false)" ;; esac
         [[ -n "$GZ_PATH" ]] || fail "path input must not be empty"
+        if [[ "$GZ_FORMAT" == "sarif" ]]; then
+          [[ -n "$GZ_SARIF_FILE" && "$GZ_SARIF_FILE" != -* ]] || fail "invalid sarif-file input"
+        fi
 
         command -v node >/dev/null 2>&1 || fail "Node.js >= 20 is required (add actions/setup-node before this step)"
         node_major="$(node -p 'process.versions.node.split(".")[0]')"
         [[ "$node_major" =~ ^[0-9]+$ ]] && (( node_major >= 20 )) || fail "Node.js >= 20 is required (found $(node --version))"
 
         args=(scan --format "$GZ_FORMAT")
-        if [[ "$GZ_FAIL_ON_FINDINGS" == "true" ]]; then args+=(--strict); fi
+        if [[ "$GZ_STRICT" == "true" ]]; then args+=(--strict); fi
         if [[ "$GZ_PROBE" == "true" ]]; then
           echo "::warning title=GateZero scan::--probe starts the configured MCP servers (it executes their commands)"
           args+=(--probe)
         fi
-        # "--" ends option parsing: the path can never be read as a flag.
-        args+=(-- "$GZ_PATH")
+        if [[ -n "$GZ_CONFIG" ]]; then
+          while IFS= read -r file; do
+            file="${file#"${file%%[![:space:]]*}"}"; file="${file%"${file##*[![:space:]]}"}"
+            [[ -n "$file" ]] && args+=("--config=$file")
+          done <<< "$GZ_CONFIG"
+        else
+          # "--" ends option parsing: the path can never be read as a flag.
+          args+=(-- "$GZ_PATH")
+        fi
 
         report="$(mktemp "${RUNNER_TEMP:-/tmp}/gatezero-scan.XXXXXX")"
         trap 'rm -f "$report"' EXIT
@@ -70,9 +121,45 @@ runs:
         npx --yes "gatezero-core@${GZ_VERSION}" "${args[@]}" > "$report"
         code=$?
         set -e
+        echo "exit-code=$code" >> "$GITHUB_OUTPUT"
 
-        cat "$report"
-        if [[ "$GZ_FORMAT" == "owasp" && -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
-          cat "$report" >> "$GITHUB_STEP_SUMMARY"
+        if [[ "$GZ_FORMAT" == "sarif" ]]; then
+          # Only a completed scan (0 or 1) produces a SARIF log worth uploading.
+          if [[ "$code" == "0" || "$code" == "1" ]] && [[ -s "$report" ]]; then
+            mkdir -p "$(dirname -- "$GZ_SARIF_FILE")"
+            cp -- "$report" "$GZ_SARIF_FILE"
+            echo "sarif-file=$GZ_SARIF_FILE" >> "$GITHUB_OUTPUT"
+            echo "sarif-ready=true" >> "$GITHUB_OUTPUT"
+            echo "GateZero: SARIF report written to $GZ_SARIF_FILE (scan exit code $code)"
+          else
+            echo "::error title=GateZero scan::scan did not complete (exit code $code); no SARIF report written"
+          fi
+        else
+          cat "$report"
+          if [[ "$GZ_FORMAT" == "owasp" && -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+            cat "$report" >> "$GITHUB_STEP_SUMMARY"
+          fi
         fi
-        exit "$code"
+
+    - name: Upload SARIF to code scanning
+      if: ${{ always() && inputs.upload-sarif == 'true' && inputs.format == 'sarif' && steps.scan.outputs.sarif-ready == 'true' }}
+      uses: github/codeql-action/upload-sarif@v4
+      with:
+        sarif_file: ${{ steps.scan.outputs.sarif-file }}
+        category: gatezero
+
+    - name: GateZero gate
+      if: ${{ always() }}
+      shell: bash
+      env:
+        GZ_CODE: ${{ steps.scan.outputs.exit-code }}
+      run: |
+        # Fail closed: a missing exit code means the scan step never finished.
+        if [[ ! "$GZ_CODE" =~ ^[0-9]+$ ]]; then
+          echo "::error title=GateZero scan::no scan exit code recorded"
+          exit 2
+        fi
+        if [[ "$GZ_CODE" == "1" ]]; then
+          echo "::error title=GateZero scan::CRITICAL or HIGH findings (strict mode)"
+        fi
+        exit "$GZ_CODE"
